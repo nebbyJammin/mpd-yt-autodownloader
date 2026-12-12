@@ -80,13 +80,8 @@ defmodule Ytautodownloader.Ytdlp do
   """
   @spec update_playlist(String.t(), Ytautodownloader.Config.t()) :: :ok | :error
   def update_playlist(url, config) do
-    with  :ok <- download_playlist(url, config),
-          :ok <- make_playlist_manifest(url, config)
-    do
-      :ok
-    else
-      :error -> :error
-    end
+    download_playlist(url, config)
+    make_playlist_manifest(url, config)
   end
 
   @spec playlist_name(String.t(), Ytautodownloader.Config.t()) :: {:ok, String.t()} | :error
@@ -104,7 +99,7 @@ defmodule Ytautodownloader.Ytdlp do
     end
   end
 
-  @spec playlist_songs_ids(String.t(), Ytautodownloader.Config.t()) :: {:ok, [String.t()]} | :error
+  @spec playlist_songs_ids(String.t(), Ytautodownloader.Config.t()) :: {:ok, [String.t()]} | {:error, term()}
   def playlist_songs_ids(url, %Ytautodownloader.Config{cookies_from_browser: cookies_method}) do
     case System.cmd("yt-dlp", [
       "--cookies-from-browser", cookies_method,
@@ -114,12 +109,22 @@ defmodule Ytautodownloader.Ytdlp do
     ]) do
       {_, 1} -> :error
       {res, 0} ->
-        {
-          :ok,
-          res
-          |> String.trim_trailing()
-          |> String.split("\n")
-        }
+
+        with downloads_path <- Ytautodownloader.Constants.downloads_path(),
+          {:ok, downloaded} <- File.ls(downloads_path),
+          downloaded <- Enum.filter(downloaded, fn name -> String.ends_with?(name, ".mp3") end) do
+          {
+            :ok,
+            res
+            |> String.trim_trailing()
+            |> String.split("\n")
+            |> Enum.filter(fn id ->
+              candidate = "#{id}.mp3"
+
+              candidate in downloaded
+            end)
+          }
+        end
     end
   end
 
